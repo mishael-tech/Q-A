@@ -1,0 +1,61 @@
+# Development.
+#
+# Option A (recommended): databases in Docker, apps on your machine with hot reload:
+#   docker compose -f docker-compose.dev.yml up -d postgres redis
+#   pnpm db:migrate && pnpm db:seed && pnpm dev
+#
+# Option B: everything in Docker, still with hot reload (source is bind-mounted):
+#   docker compose -f docker-compose.dev.yml --profile app up
+#
+# App: http://localhost:5173   API: http://localhost:4000
+name: askbox-dev
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: askbox
+      POSTGRES_USER: askbox
+      POSTGRES_PASSWORD: askbox
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata-dev:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U askbox -d askbox']
+      interval: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    command: ['redis-server', '--save', '', '--appendonly', 'no']
+    ports:
+      - '6379:6379'
+
+  app:
+    profiles: ['app']
+    image: node:22-bookworm-slim
+    working_dir: /repo
+    command: sh -c "corepack enable && pnpm install && pnpm db:migrate && pnpm db:seed && pnpm dev"
+    environment:
+      DATABASE_URL: postgres://askbox:askbox@postgres:5432/askbox
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: dev-only-secret-change-me-dev-only-secret
+      PUBLIC_BASE_URL: http://localhost:5173
+      SEED_ADMIN_EMAIL: admin@askbox.local
+      SEED_ADMIN_PASSWORD: admin-password-123
+      VITE_API_PROXY: http://localhost:4000
+      CHOKIDAR_USEPOLLING: 'true'
+    ports:
+      - '5173:5173'
+      - '4000:4000'
+    volumes:
+      - .:/repo
+      - node_modules:/repo/node_modules
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata-dev:
+  node_modules:

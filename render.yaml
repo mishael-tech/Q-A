@@ -1,0 +1,42 @@
+# Render Blueprint for the AskBox API (free plan). See DEPLOY.md → "Vercel + Render + Neon".
+# Render → New → Blueprint → pick this repo. You'll be asked for the values marked sync: false.
+services:
+  - type: web
+    name: askbox-api # becomes https://askbox-api.onrender.com (a suffix is added if taken)
+    runtime: docker
+    plan: free
+    region: frankfurt # closest Render region to Lagos; change if your audience is elsewhere
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/ping # no DB query, so Neon can still scale to zero
+    autoDeploy: true
+    buildFilter:
+      paths:
+        - apps/api/**
+        - packages/shared/**
+        - pnpm-lock.yaml
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL # Neon pooled connection string, ending in ?sslmode=require
+        sync: false
+      - key: DATABASE_POOL_MAX
+        value: '5'
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PUBLIC_BASE_URL # your Vercel URL, e.g. https://askbox.vercel.app
+        sync: false
+      - key: CORS_ORIGINS # same Vercel URL (plus any custom domain), comma-separated
+        sync: false
+      # Requests arrive via Vercel's proxy and Render's load balancer.
+      - key: TRUST_PROXY
+        value: 'true'
+      - key: LOG_LEVEL
+        value: info
+      # First deploy only: creates the admin account and the sample event, then set to false.
+      - key: SEED_ON_BOOT
+        value: 'true'
+      - key: SEED_ADMIN_EMAIL
+        sync: false
+      - key: SEED_ADMIN_PASSWORD
+        sync: false

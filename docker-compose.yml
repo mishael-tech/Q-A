@@ -1,0 +1,78 @@
+# Production stack:  docker compose up -d --build
+# Then seed once:     docker compose exec api node dist/seed.js
+#
+# The web container listens on 127.0.0.1:8080. Put the host Nginx (deploy/nginx/askbox-host.conf)
+# in front of it for TLS, or set WEB_BIND=0.0.0.0:80 to expose it directly (HTTP only).
+name: askbox
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: askbox
+      POSTGRES_USER: askbox
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U askbox -d askbox']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # Postgres logs connections from containers only; it never sees audience IPs.
+    command: ['postgres', '-c', 'log_connections=off', '-c', 'log_statement=none']
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # ANONYMITY: no persistence at all. Rate-limit counters must never reach disk.
+    command:
+      [
+        'redis-server',
+        '--save',
+        '',
+        '--appendonly',
+        'no',
+        '--maxmemory',
+        '128mb',
+        '--maxmemory-policy',
+        'volatile-ttl',
+      ]
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 4000
+      DATABASE_URL: postgres://askbox:${POSTGRES_PASSWORD}@postgres:5432/askbox
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    stop_grace_period: 15s
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    ports:
+      - '${WEB_BIND:-127.0.0.1:8080}:80'
+    depends_on:
+      - api
+
+volumes:
+  pgdata:

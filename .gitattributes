@@ -1,0 +1,4 @@
+# Keep LF everywhere (Prettier, Docker/Linux shells), regardless of local core.autocrlf.
+* text=auto eol=lf
+*.png binary
+*.pdf binary
